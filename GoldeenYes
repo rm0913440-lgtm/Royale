@@ -1,0 +1,745 @@
+-- Asset Spawner by Name with Inventory Detection (Dex Integration)
+-- Full Complete Script - Put this in a LocalScript inside StarterGui or StarterPlayerScripts
+
+local player = game.Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- Services
+local replicatedStorage = game:GetService("ReplicatedStorage")
+local marketplaceService = game:GetService("MarketplaceService")
+local coreGui = game:GetService("CoreGui")
+local runService = game:GetService("RunService")
+local userInputService = game:GetService("UserInputService")
+
+-- Variables
+local inventoryItems = {}
+local filteredItems = {}
+local isLoading = false
+local dexAvailable = pcall(function() return game:GetService("CoreGui").Dex end)
+local dragging = false
+local dragInput = nil
+local dragStart = nil
+local startPos = nil
+
+-- Create main GUI
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "AssetSpawnerGUI"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+
+-- Create main frame
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 500, 0, 600)
+mainFrame.Position = UDim2.new(0.5, -250, 0.5, -300)
+mainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+mainFrame.BackgroundTransparency = 0.05
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Visible = false
+mainFrame.Parent = screenGui
+
+-- Add corner rounding
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 10)
+corner.Parent = mainFrame
+
+-- Add stroke
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(255, 255, 255)
+stroke.Thickness = 1
+stroke.Transparency = 0.8
+stroke.Parent = mainFrame
+
+-- Title bar
+local titleBar = Instance.new("Frame")
+titleBar.Name = "TitleBar"
+titleBar.Size = UDim2.new(1, 0, 0, 40)
+titleBar.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+titleBar.BorderSizePixel = 0
+titleBar.Parent = mainFrame
+
+local titleCorner = Instance.new("UICorner")
+titleCorner.CornerRadius = UDim.new(0, 10)
+titleCorner.Parent = titleBar
+
+local titleText = Instance.new("TextLabel")
+titleText.Size = UDim2.new(1, -40, 1, 0)
+titleText.Position = UDim2.new(0, 15, 0, 0)
+titleText.BackgroundTransparency = 1
+titleText.Text = "Asset Spawner by Name"
+titleText.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleText.TextXAlignment = Enum.TextXAlignment.Left
+titleText.Font = Enum.Font.GothamBold
+titleText.TextSize = 18
+titleText.Parent = titleBar
+
+local closeButton = Instance.new("TextButton")
+closeButton.Name = "CloseButton"
+closeButton.Size = UDim2.new(0, 40, 0, 40)
+closeButton.Position = UDim2.new(1, -40, 0, 0)
+closeButton.BackgroundTransparency = 1
+closeButton.Text = "✕"
+closeButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeButton.TextSize = 20
+closeButton.Font = Enum.Font.GothamBold
+closeButton.Parent = titleBar
+
+-- Toggle button (floating)
+local toggleButton = Instance.new("TextButton")
+toggleButton.Name = "ToggleButton"
+toggleButton.Size = UDim2.new(0, 50, 0, 50)
+toggleButton.Position = UDim2.new(0, 20, 0.5, -25)
+toggleButton.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+toggleButton.Text = "📦"
+toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleButton.TextSize = 24
+toggleButton.Font = Enum.Font.GothamBold
+toggleButton.Draggable = true
+toggleButton.Parent = screenGui
+
+local toggleCorner = Instance.new("UICorner")
+toggleCorner.CornerRadius = UDim.new(0, 25)
+toggleCorner.Parent = toggleButton
+
+local toggleStroke = Instance.new("UIStroke")
+toggleStroke.Color = Color3.fromRGB(255, 255, 255)
+toggleStroke.Thickness = 1
+toggleStroke.Transparency = 0.5
+toggleStroke.Parent = toggleButton
+
+-- Status label
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Name = "StatusLabel"
+statusLabel.Size = UDim2.new(1, -20, 0, 30)
+statusLabel.Position = UDim2.new(0, 10, 0, 50)
+statusLabel.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+statusLabel.Text = dexAvailable and "✓ Dex Detected" or "⚠ Dex Not Found"
+statusLabel.TextColor3 = dexAvailable and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 255, 0)
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.TextSize = 14
+statusLabel.Parent = mainFrame
+
+local statusCorner = Instance.new("UICorner")
+statusCorner.CornerRadius = UDim.new(0, 5)
+statusCorner.Parent = statusLabel
+
+-- Search box
+local searchBox = Instance.new("TextBox")
+searchBox.Name = "SearchBox"
+searchBox.Size = UDim2.new(0.7, -15, 0, 40)
+searchBox.Position = UDim2.new(0, 10, 0, 90)
+searchBox.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+searchBox.PlaceholderText = "Search for asset by name..."
+searchBox.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
+searchBox.Text = ""
+searchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+searchBox.ClearTextOnFocus = false
+searchBox.Font = Enum.Font.Gotham
+searchBox.TextSize = 14
+searchBox.Parent = mainFrame
+
+local searchCorner = Instance.new("UICorner")
+searchCorner.CornerRadius = UDim.new(0, 6)
+searchCorner.Parent = searchBox
+
+-- Refresh button
+local refreshButton = Instance.new("TextButton")
+refreshButton.Name = "RefreshButton"
+refreshButton.Size = UDim2.new(0.3, -10, 0, 40)
+refreshButton.Position = UDim2.new(0.7, 5, 0, 90)
+refreshButton.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+refreshButton.Text = "🔄 Refresh"
+refreshButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+refreshButton.Font = Enum.Font.GothamBold
+refreshButton.TextSize = 14
+refreshButton.Parent = mainFrame
+
+local refreshCorner = Instance.new("UICorner")
+refreshCorner.CornerRadius = UDim.new(0, 6)
+refreshCorner.Parent = refreshButton
+
+-- List container
+local listContainer = Instance.new("ScrollingFrame")
+listContainer.Name = "ListContainer"
+listContainer.Size = UDim2.new(1, -20, 1, -200)
+listContainer.Position = UDim2.new(0, 10, 0, 140)
+listContainer.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+listContainer.BackgroundTransparency = 0.5
+listContainer.BorderSizePixel = 0
+listContainer.ScrollBarThickness = 8
+listContainer.ScrollBarImageColor3 = Color3.fromRGB(255, 255, 255)
+listContainer.CanvasSize = UDim2.new(0, 0, 0, 0)
+listContainer.AutomaticCanvasSize = Enum.AutomaticSize.Y
+listContainer.Parent = mainFrame
+
+local listCorner = Instance.new("UICorner")
+listCorner.CornerRadius = UDim.new(0, 8)
+listCorner.Parent = listContainer
+
+local listLayout = Instance.new("UIListLayout")
+listLayout.Padding = UDim.new(0, 5)
+listLayout.SortOrder = Enum.SortOrder.Name
+listLayout.Parent = listContainer
+
+local listPadding = Instance.new("UIPadding")
+listPadding.PaddingTop = UDim.new(0, 5)
+listPadding.PaddingBottom = UDim.new(0, 5)
+listPadding.PaddingLeft = UDim.new(0, 5)
+listPadding.PaddingRight = UDim.new(0, 5)
+listPadding.Parent = listContainer
+
+-- Loading overlay
+local loadingOverlay = Instance.new("Frame")
+loadingOverlay.Name = "LoadingOverlay"
+loadingOverlay.Size = UDim2.new(1, 0, 1, 0)
+loadingOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+loadingOverlay.BackgroundTransparency = 0.5
+loadingOverlay.Visible = false
+loadingOverlay.Parent = mainFrame
+
+local loadingCorner = Instance.new("UICorner")
+loadingCorner.CornerRadius = UDim.new(0, 10)
+loadingCorner.Parent = loadingOverlay
+
+local loadingLabel = Instance.new("TextLabel")
+loadingLabel.Size = UDim2.new(1, 0, 0, 50)
+loadingLabel.Position = UDim2.new(0, 0, 0.5, -25)
+loadingLabel.BackgroundTransparency = 1
+loadingLabel.Text = "Loading Inventory..."
+loadingLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+loadingLabel.TextSize = 18
+loadingLabel.Font = Enum.Font.GothamBold
+loadingLabel.Parent = loadingOverlay
+
+-- Function to show/hide loading
+local function setLoading(loading)
+    isLoading = loading
+    loadingOverlay.Visible = loading
+    refreshButton.Text = loading and "Loading..." or "🔄 Refresh"
+end
+
+-- Function to spawn asset
+local function spawnAsset(name, id, assetType)
+    local success, message = pcall(function()
+        -- Try different spawning methods based on asset type
+        if assetType == "Tool" then
+            local tool = Instance.new("Tool")
+            tool.Name = name
+            tool.ToolTip = "Spawned: " .. name
+            tool.RequiresHandle = false
+            tool.CanBeDropped = true
+            tool.Grip = CFrame.new()
+            tool.Parent = player.Backpack
+            statusLabel.Text = "✓ Spawned tool: " .. name
+            statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+        elseif assetType == "Accessory" or assetType == "Hat" or assetType == "Accoutrement" then
+            local accessory = Instance.new("Accessory")
+            accessory.Name = name
+            if player.Character then
+                accessory.Parent = player.Character
+                -- Try to attach to head if possible
+                local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+                if humanoid then
+                    pcall(function()
+                        humanoid:AddAccessory(accessory)
+                    end)
+                end
+            else
+                accessory.Parent = workspace
+            end
+            statusLabel.Text = "✓ Spawned accessory: " .. name
+            statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+        elseif assetType == "Model" then
+            -- Try to create a simple model
+            local model = Instance.new("Model")
+            model.Name = name
+            model.Parent = workspace
+            
+            -- Add a primary part
+            local part = Instance.new("Part")
+            part.Name = "MainPart"
+            part.Size = Vector3.new(2, 2, 2)
+            part.BrickColor = BrickColor.new("Bright blue")
+            part.Material = Enum.Material.Neon
+            part.Anchored = false
+            part.CanCollide = true
+            part.Parent = model
+            
+            model.PrimaryPart = part
+            
+            -- Position near player
+            if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                model:SetPrimaryPartCFrame(player.Character.HumanoidRootPart.CFrame * CFrame.new(0, 5, -5))
+            end
+            statusLabel.Text = "✓ Spawned model: " .. name
+            statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+        elseif assetType == "Vehicle" then
+            -- Create a simple vehicle
+            local vehicle = Instance.new("Model")
+            vehicle.Name = name
+            vehicle.Parent = workspace
+            
+            -- Create a simple seat
+            local seat = Instance.new("Seat")
+            seat.Name = "Seat"
+            seat.Size = Vector3.new(2, 1, 4)
+            seat.BrickColor = BrickColor.new("Bright red")
+            seat.Parent = vehicle
+            
+            -- Add wheels
+            for i = 1, 4 do
+                local wheel = Instance.new("Part")
+                wheel.Name = "Wheel" .. i
+                wheel.Size = Vector3.new(1, 1, 1)
+                wheel.Shape = Enum.PartType.Cylinder
+                wheel.BrickColor = BrickColor.new("Black")
+                wheel.Parent = vehicle
+            end
+            
+            vehicle.PrimaryPart = seat
+            
+            -- Position near player
+            if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                vehicle:SetPrimaryPartCFrame(player.Character.HumanoidRootPart.CFrame * CFrame.new(0, 5, -10))
+            end
+            statusLabel.Text = "✓ Spawned vehicle: " .. name
+            statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+        else
+            -- Try to load from asset ID if available
+            local success2, asset = pcall(function()
+                return game:GetObjects("rbxassetid://" .. id)[1]
+            end)
+            
+            if success2 and asset then
+                asset.Parent = workspace
+                asset.Name = name
+                
+                -- Position near player
+                if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                    if asset:IsA("Model") and asset.PrimaryPart then
+                        asset:SetPrimaryPartCFrame(player.Character.HumanoidRootPart.CFrame * CFrame.new(0, 5, -5))
+                    elseif asset:IsA("BasePart") then
+                        asset.CFrame = player.Character.HumanoidRootPart.CFrame * CFrame.new(0, 5, -5)
+                    end
+                end
+                
+                statusLabel.Text = "✓ Spawned asset: " .. name
+                statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+            else
+                -- If loading fails, create a simple placeholder
+                local part = Instance.new("Part")
+                part.Name = name
+                part.Size = Vector3.new(2, 2, 2)
+                part.BrickColor = BrickColor.new("Bright yellow")
+                part.Material = Enum.Material.DiamondPlate
+                part.Anchored = false
+                part.CanCollide = true
+                part.Parent = workspace
+                
+                -- Add a billboard with the name
+                local billboard = Instance.new("BillboardGui")
+                billboard.Name = "NameTag"
+                billboard.Size = UDim2.new(0, 100, 0, 30)
+                billboard.StudsOffset = Vector3.new(0, 3, 0)
+                billboard.AlwaysOnTop = true
+                billboard.Parent = part
+                
+                local textLabel = Instance.new("TextLabel")
+                textLabel.Size = UDim2.new(1, 0, 1, 0)
+                textLabel.BackgroundTransparency = 1
+                textLabel.Text = name
+                textLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+                textLabel.TextStrokeTransparency = 0.5
+                textLabel.Font = Enum.Font.GothamBold
+                textLabel.TextSize = 16
+                textLabel.Parent = billboard
+                
+                -- Position near player
+                if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                    part.CFrame = player.Character.HumanoidRootPart.CFrame * CFrame.new(0, 5, -5)
+                end
+                
+                statusLabel.Text = "✓ Created placeholder: " .. name
+                statusLabel.TextColor3 = Color3.fromRGB(255, 255, 0)
+            end
+        end
+    end)
+    
+    if not success then
+        statusLabel.Text = "❌ Failed to spawn: " .. name
+        statusLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+        warn("Failed to spawn asset: " .. tostring(message))
+    end
+    
+    -- Reset status after 3 seconds
+    task.wait(3)
+    statusLabel.Text = dexAvailable and "✓ Dex Detected" or "⚠ Dex Not Found"
+    statusLabel.TextColor3 = dexAvailable and Color3.fromRGB(0, 255, 0) or Color3.fromRGB(255, 255, 0)
+end
+
+-- Function to scan inventory using Dex
+local function scanInventory()
+    if not dexAvailable then
+        statusLabel.Text = "❌ Dex not found - Using mock data"
+        statusLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+
+        -- Extensive mock data for testing
+        inventoryItems = {
+            -- Tools
+            {Name = "Classic Sword", Id = 123456, Type = "Tool"},
+            {Name = "Rocket Launcher", Id = 123457, Type = "Tool"},
+            {Name = "Health Potion", Id = 123458, Type = "Tool"},
+            {Name = "Speed Coil", Id = 123461, Type = "Tool"},
+            {Name = "Super Ball", Id = 123462, Type = "Tool"},
+            {Name = "Ninja Stars", Id = 123463, Type = "Tool"},
+            {Name = "Jetpack", Id = 123466, Type = "Tool"},
+            {Name = "Grappling Hook", Id = 123467, Type = "Tool"},
+            {Name = "Laser Gun", Id = 123471, Type = "Tool"},
+            {Name = "Shield", Id = 123472, Type = "Tool"},
+            {Name = "Boomerang", Id = 123473, Type = "Tool"},
+            {Name = "Grappling Hook", Id = 123474, Type = "Tool"},
+            {Name = "Teleport Pad", Id = 123475, Type = "Tool"},
+            {Name = "Invisibility Cloak", Id = 123476, Type = "Tool"},
+            {Name = "Time Freeze", Id = 123477, Type = "Tool"},
+            
+            -- Accessories
+            {Name = "Golden Crown", Id = 123459, Type = "Accessory"},
+            {Name = "Dragon Wings", Id = 123460, Type = "Accessory"},
+            {Name = "Crown of Kings", Id = 123468, Type = "Accessory"},
+            {Name = "Angel Halo", Id = 123478, Type = "Accessory"},
+            {Name = "Demon Horns", Id = 123479, Type = "Accessory"},
+            {Name = "Ninja Mask", Id = 123480, Type = "Accessory"},
+            {Name = "Cyber Helmet", Id = 123481, Type = "Accessory"},
+            {Name = "Magical Cape", Id = 123482, Type = "Accessory"},
+            {Name = "Steampunk Goggles", Id = 123483, Type = "Accessory"},
+            {Name = "Wizard Hat", Id = 123484, Type = "Accessory"},
+            {Name = "Pirate Bandana", Id = 123485, Type = "Accessory"},
+            
+            -- Models
+            {Name = "Treasure Chest", Id = 123464, Type = "Model"},
+            {Name = "Dragon Pet", Id = 123469, Type = "Model"},
+            {Name = "Castle", Id = 123486, Type = "Model"},
+            {Name = "Floating Island", Id = 123487, Type = "Model"},
+            {Name = "Magic Portal", Id = 123488, Type = "Model"},
+            {Name = "Ancient Statue", Id = 123489, Type = "Model"},
+            {Name = "Crystal Tree", Id = 123490, Type = "Model"},
+            {Name = "Mysterious Altar", Id = 123491, Type = "Model"},
+            
+            -- Vehicles
+            {Name = "Magic Carpet", Id = 123465, Type = "Vehicle"},
+            {Name = "Sports Car", Id = 123470, Type = "Vehicle"},
+            {Name = "Flying Broom", Id = 123492, Type = "Vehicle"},
+            {Name = "Hoverboard", Id = 123493, Type = "Vehicle"},
+            {Name = "Space Ship", Id = 123494, Type = "Vehicle"},
+            {Name = "Motorcycle", Id = 123495, Type = "Vehicle"},
+            {Name = "Dragon Mount", Id = 123496, Type = "Vehicle"},
+        }
+        return
+    end
+
+    -- Try to get inventory from Dex
+    local success, result = pcall(function()
+        local dex = game:GetService("CoreGui"):FindFirstChild("Dex")
+        if dex then
+            -- Look for inventory containers
+            local inventory = dex:FindFirstChild("Inventory") or dex:FindFirstChild("Backpack") or dex:FindFirstChild("PlayerInventory")
+            if inventory then
+                return inventory
+            end
+            
+            -- Try to find by scanning
+            for _, child in ipairs(dex:GetDescendants()) do
+                if child.Name:lower():match("inventory") or child.Name:lower():match("backpack") then
+                    return child
+                end
+            end
+        end
+        return nil
+    end)
+
+    if success and result then
+        -- Process inventory data
+        inventoryItems = {}
+        for _, item in ipairs(result:GetChildren()) do
+            -- Determine item type
+            local itemType = item.ClassName
+            if item:IsA("Tool") then
+                itemType = "Tool"
+            elseif item:IsA("Accessory") or item:IsA("Hat") then
+                itemType = "Accessory"
+            elseif item:IsA("Model") then
+                itemType = "Model"
+            elseif item:IsA("Vehicle") then
+                itemType = "Vehicle"
+            end
+            
+            table.insert(inventoryItems, {
+                Name = item.Name,
+                Id = item:GetAttribute("AssetId") or tonumber(item.Name:match("%d+")) or math.random(100000, 999999),
+                Type = itemType
+            })
+        end
+        
+        if #inventoryItems > 0 then
+            statusLabel.Text = "✓ Inventory loaded: " .. #inventoryItems .. " items"
+            statusLabel.TextColor3 = Color3.fromRGB(0, 255, 0)
+        else
+            -- Fallback to mock data if no items found
+            statusLabel.Text = "⚠ No items found - Using mock data"
+            statusLabel.TextColor3 = Color3.fromRGB(255, 255, 0)
+            inventoryItems = {
+                {Name = "Classic Sword", Id = 123456, Type = "Tool"},
+                {Name = "Rocket Launcher", Id = 123457, Type = "Tool"},
+                {Name = "Health Potion", Id = 123458, Type = "Tool"},
+                {Name = "Golden Crown", Id = 123459, Type = "Accessory"},
+                {Name = "Dragon Wings", Id = 123460, Type = "Accessory"},
+            }
+        end
+    else
+        -- Fallback to mock data
+        statusLabel.Text = "⚠ Using demo inventory"
+        statusLabel.TextColor3 = Color3.fromRGB(255, 255, 0)
+        inventoryItems = {
+            {Name = "Classic Sword", Id = 123456, Type = "Tool"},
+            {Name = "Rocket Launcher", Id = 123457, Type = "Tool"},
+            {Name = "Health Potion", Id = 123458, Type = "Tool"},
+            {Name = "Golden Crown", Id = 123459, Type = "Accessory"},
+            {Name = "Dragon Wings", Id = 123460, Type = "Accessory"},
+            {Name = "Speed Coil", Id = 123461, Type = "Tool"},
+            {Name = "Super Ball", Id = 123462, Type = "Tool"},
+            {Name = "Ninja Stars", Id = 123463, Type = "Tool"},
+            {Name = "Treasure Chest", Id = 123464, Type = "Model"},
+            {Name = "Magic Carpet", Id = 123465, Type = "Vehicle"},
+            {Name = "Jetpack", Id = 123466, Type = "Tool"},
+            {Name = "Grappling Hook", Id = 123467, Type = "Tool"},
+            {Name = "Crown of Kings", Id = 123468, Type = "Accessory"},
+            {Name = "Dragon Pet", Id = 123469, Type = "Model"},
+            {Name = "Sports Car", Id = 123470, Type = "Vehicle"},
+        }
+    end
+end
+
+-- Function to filter items based on search
+local function filterItems(searchText)
+    filteredItems = {}
+    searchText = searchText:lower()
+
+    for _, item in ipairs(inventoryItems) do
+        if searchText == "" or item.Name:lower():find(searchText) then
+            table.insert(filteredItems, item)
+        end
+    end
+
+    -- Sort by name
+    table.sort(filteredItems, function(a, b)
+        return a.Name:lower() < b.Name:lower()
+    end)
+end
+
+-- Function to refresh the list display
+local function refreshList()
+    -- Clear existing items
+    for _, child in ipairs(listContainer:GetChildren()) do
+        if child:IsA("Frame") and child.Name == "ItemFrame" then
+            child:Destroy()
+        end
+    end
+
+    -- Add filtered items
+    for _, item in ipairs(filteredItems) do
+        local itemFrame = Instance.new("Frame")
+        itemFrame.Name = "ItemFrame"
+        itemFrame.Size = UDim2.new(1, -10, 0, 60)
+        itemFrame.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+        itemFrame.Parent = listContainer
+
+        local itemCorner = Instance.new("UICorner")
+        itemCorner.CornerRadius = UDim.new(0, 6)
+        itemCorner.Parent = itemFrame
+
+        -- Item name
+        local nameLabel = Instance.new("TextLabel")
+        nameLabel.Size = UDim2.new(1, -100, 0.5, -2)
+        nameLabel.Position = UDim2.new(0, 10, 0, 5)
+        nameLabel.BackgroundTransparency = 1
+        nameLabel.Text = item.Name
+        nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+        nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+        nameLabel.Font = Enum.Font.GothamBold
+        nameLabel.TextSize = 14
+        nameLabel.Parent = itemFrame
+
+        -- Item type
+        local typeLabel = Instance.new("TextLabel")
+        typeLabel.Size = UDim2.new(1, -100, 0.5, -2)
+        typeLabel.Position = UDim2.new(0, 10, 0.5, 2)
+        typeLabel.BackgroundTransparency = 1
+        typeLabel.Text = "Type: " .. item.Type
+        typeLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+        typeLabel.TextXAlignment = Enum.TextXAlignment.Left
+        typeLabel.Font = Enum.Font.Gotham
+        typeLabel.TextSize = 12
+        typeLabel.Parent = itemFrame
+
+        -- Request button
+        local requestButton = Instance.new("TextButton")
+        requestButton.Name = "RequestButton"
+        requestButton.Size = UDim2.new(0, 80, 0, 40)
+        requestButton.Position = UDim2.new(1, -90, 0.5, -20)
+        requestButton.BackgroundColor3 = Color3.fromRGB(0, 120, 255)
+        requestButton.Text = "Request"
+        requestButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+        requestButton.Font = Enum.Font.GothamBold
+        requestButton.TextSize = 14
+        requestButton.Parent = itemFrame
+
+        local buttonCorner = Instance.new("UICorner")
+        buttonCorner.CornerRadius = UDim.new(0, 4)
+        buttonCorner.Parent = requestButton
+
+        -- Button click connection
+        requestButton.MouseButton1Click:Connect(function()
+            spawnAsset(item.Name, item.Id, item.Type)
+        end)
+        
+        -- Hover effect
+        requestButton.MouseEnter:Connect(function()
+            requestButton.BackgroundColor3 = Color3.fromRGB(0, 150, 255)
+        end)
+        
+        requestButton.MouseLeave:Connect(function()
+            requestButton.BackgroundColor3 = Color3.fromRGB(0, 120, 255)
+        end)
+    end
+    
+    -- Update canvas size
+    listContainer.CanvasSize = UDim2.new(0, 0, 0, listLayout.AbsoluteContentSize.Y + 10)
+end
+
+-- Function to load and display inventory
+local function loadInventory()
+    setLoading(true)
+    task.wait(0.1)
+    
+    scanInventory()
+    filterItems(searchBox.Text)
+    refreshList()
+    
+    setLoading(false)
+end
+
+-- Connect search box
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+    filterItems(searchBox.Text)
+    refreshList()
+end)
+
+-- Connect refresh button
+refreshButton.MouseButton1Click:Connect(loadInventory)
+
+-- Connect close button
+closeButton.MouseButton1Click:Connect(function()
+    mainFrame.Visible = false
+end)
+
+-- Connect toggle button
+toggleButton.MouseButton1Click:Connect(function()
+    mainFrame.Visible = not mainFrame.Visible
+    if mainFrame.Visible then
+        loadInventory()
+    end
+end)
+
+-- Toggle button hover effects
+toggleButton.MouseEnter:Connect(function()
+    toggleButton.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+end)
+
+toggleButton.MouseLeave:Connect(function()
+    toggleButton.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+end)
+
+-- Make toggle button draggable
+toggleButton.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = toggleButton.Position
+        
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+toggleButton.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+userInputService.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then
+        local delta = input.Position - dragStart
+        toggleButton.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+-- Keyboard shortcut (Ctrl + B) to toggle GUI
+userInputService.InputBegan:Connect(function(input, gameProcessed)
+    if not gameProcessed and input.KeyCode == Enum.KeyCode.B and userInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+        mainFrame.Visible = not mainFrame.Visible
+        if mainFrame.Visible then
+            loadInventory()
+        end
+    end
+end)
+
+-- Initial load when GUI becomes visible first time
+local function onFirstOpen()
+    if mainFrame.Visible then
+        loadInventory()
+    end
+end
+
+-- Check if GUI starts visible
+onFirstOpen()
+
+-- Character respawn handling
+player.CharacterAdded:Connect(function()
+    -- Keep GUI visible on respawn
+    mainFrame.Visible = false
+    toggleButton.Visible = true
+end)
+
+-- Clean up on player removal
+player.AncestryChanged:Connect(function()
+    if not player.Parent then
+        screenGui:Destroy()
+    end
+end)
+
+-- Instructions in output
+print("=== Asset Spawner by Name Loaded ===")
+print("Click the 📦 button to open the spawner")
+print("Search for assets by name and click Request to spawn them")
+print("Keyboard shortcut: Ctrl + B to toggle")
+print("Dex detected: " .. tostring(dexAvailable))
+print("Total mock items available: " .. #inventoryItems)
+
+-- Return the main frame for external access if needed
+return {
+    gui = screenGui,
+    mainFrame = mainFrame,
+    toggleButton = toggleButton,
+    refreshInventory = loadInventory
+}
